@@ -1,5 +1,5 @@
 // t-SNE 3D de MNIST + flux de Perlin, dans l'esprit d'Ouchhh
-// 1) On charge 2 000 chiffres manuscrits réels (MNIST, 28×28 pixels = 784 dimensions)
+// 1) On charge N_POINTS chiffres manuscrits réels, 1 000 par défaut (MNIST, 28×28 pixels = 784 dimensions)
 // 2) Un Web Worker (tsne-worker.js) calcule le t-SNE en 3D sans bloquer l'animation
 // 3) Des particules suivent un flux de Perlin 3D et "respirent" : elles se dissolvent,
 //    puis se cristallisent en îlots, un par chiffre
@@ -28,7 +28,7 @@ const JITTER = 0.12;             // agitation aléatoire des particules (petit =
 const MAX_SPEED = 30;            // vitesse maximale d'une particule (au-delà, elle deviendrait invisible)
 const N_POINTS = 1000;           // images MNIST (t-SNE exact : coût en N²)
 const NOISE_SCALE = 0.0055;      // taille des tourbillons
-const PARTICLES_PER_POINT = 6;   // 12 000 particules
+const PARTICLES_PER_POINT = 6;   // N_POINTS × 6 = 6 000 particules
 const PERPLEXITY = 30;
 const PULL_MAX = 0.007;          // attraction quand c'est cristallisé
 const PULL_MIN = 0.0025;         // attraction quand c'est dissous (trop faible : l'essaim dérive hors écran)
@@ -45,7 +45,7 @@ const SOUND_TURBULENCE = 1;      // phases agitées : flux plus fort, tourbillon
 const SOUND_VORTEX = 0.7;        // phases agitées : force du grand tourbillon d'ensemble
 const TSNE_MIN_STEP_MS = 25;     // ralentit le t-SNE pour le voir se former (0 = au plus vite)
 const TSNE_STEPS = 800;          // itérations du t-SNE
-const WALL_BOUNCE = 2.85;        // part de la vitesse gardée au rebond
+const WALL_BOUNCE = 2.85;        // vitesse gardée au rebond (> 1 : la particule repart plus vite, jusqu'à MAX_SPEED)
 const WALL_MARGIN = 3;           // marge intérieure des bords (px)
 const WALLS = true;              // les particules rebondissent sur les bords de l'écran ([B])
 const WORLD_RADIUS = 260;        // rayon de la carte 3D (unités monde)
@@ -1186,14 +1186,28 @@ function updateSound() {
   return SOUND_FLOOR + (1 - SOUND_FLOOR) * global;
 }
 
+// Caractère de la musique, en indications de jeu italiennes, du plus calme au plus agité
+const SOUND_MOODS = ['tranquillo', 'cantabile', 'animato', 'agitato', 'furioso'];
+let soundMood = 0;
+
+function updateSoundMood() {
+  // Hystérésis : on ne change de mot qu'en dépassant nettement la frontière, sans clignoter
+  const n = SOUND_MOODS.length, m = 0.04;
+  while (soundMood < n - 1 && soundAgitation > (soundMood + 1) / n + m) soundMood++;
+  while (soundMood > 0 && soundAgitation < soundMood / n - m) soundMood--;
+}
+
 function drawSoundStatus() {
   if (soundMode === 'off' && !soundMsg) return;
-  const label = soundMsg ? `son : ${soundMsg}`
-    : `son : ${soundMode} · ${soundSpectrum ? 'spectre' : 'volume'} [F] · ${soundAgitation > 0.5 ? 'agité' : 'calme'}`;
+  updateSoundMood();
+  const head = `son : ${soundMode} · ${soundSpectrum ? 'spectre' : 'volume'} [F] · `;
+  const label = soundMsg ? `son : ${soundMsg}` : head + SOUND_MOODS[soundMood];
   fill(255, 140);
   text(label, 14, 22);
   if (soundMode === 'off') return;
-  const x = 14 + textWidth(label) + 10;
+  // L'égaliseur reste en place quel que soit le mot affiché
+  const longest = SOUND_MOODS.reduce((a, b) => (textWidth(b) > textWidth(a) ? b : a));
+  const x = 14 + textWidth(soundMsg ? label : head + longest) + 10;
   if (soundSpectrum) {
     // mini égaliseur : une barre par chiffre, dans sa couleur
     for (let b = 0; b < SOUND_BANDS; b++) {
@@ -1207,7 +1221,7 @@ function drawSoundStatus() {
     fill(255, 200);
     rect(x, 15, 80 * constrain(0.75 * soundLevel + 0.5 * soundFlash, 0, 1), 6);
   }
-  // Jauge d'agitation : calme (bleu) → agité (rouge)
+  // Jauge d'agitation : tranquillo (bleu) → furioso (rouge)
   fill(255, 40);
   rect(14, 32, 120, 3);
   fill(lerpColor(color('#2f80ff'), color('#ff4d6d'), soundAgitation));
